@@ -433,10 +433,16 @@ def epilogue_panel(ax: plt.Axes, res: Results, threads: int,
     the line where dense takes as long as matmul."""
     series = {b: [epilogue_spread(res, s, b, threads) for s in shapes]
               for b in res.meta["backends"]}
-    bar_panel(ax, [shape_label("dense", s) for s in shapes], series)
+    xlabel = size_axis(shapes)
+    if xlabel is None:
+        xlabel = "shape"
+        ticks = [shape_label("dense", s) for s in shapes]
+    else:
+        ticks = [str(s[0]) for s in shapes]
+    bar_panel(ax, ticks, series)
     ax.axhline(1.0, color=INK_MUTED, linewidth=1, linestyle="--")
     ax.set_ylim(bottom=0)
-    setup_axes(ax, threads_label(threads), "shape", "dense / matmul time")
+    setup_axes(ax, threads_label(threads), xlabel, "dense / matmul time")
 
 
 def plot_shapes(res: Results, metric: str, shapes: list, out: Path) -> None:

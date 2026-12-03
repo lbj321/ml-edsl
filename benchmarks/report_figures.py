@@ -9,18 +9,24 @@ Needs matplotlib (the system python3 has it; the project venv does not).
 Reads the session's overhead, scaling, large and ml files and writes, into
 DIR (default: benchmarks/results/plots/<session dir>/report/, or .../paper/
 with --paper):
-  fig1_size          matmul GFLOPS against size at 1 and 8 threads
-                     (scaling + large): where EDSL stands
-  fig2_threads       matmul GFLOPS against threads at 1024^3 and 256^3:
-                     whether it scales with cores
-  fig3_epilogue      dense / matmul time per backend at the square sizes,
-                     1 and 8 threads: what adding bias + ReLU costs over
-                     plain matmul, however each backend builds it (a
-                     compiler may emit a different matmul for dense)
-  fig4_ml            dense layer GFLOPS against batch at 1 and 8 threads:
-                     whether it handles real ML layers
-  fig5_overhead      time per call at 8-128^3, 1 thread: fixed cost
-  table.md           the numbers behind them, plus dense / matmul time
+  fig1a_matmul_square    matmul GFLOPS against size at 1 and 8 threads
+                         (scaling + large): where EDSL stands
+  fig1b_dense_square     the same for the dense layer
+  fig2_threads           matmul GFLOPS against threads at 1024^3 and 256^3:
+                         whether it scales with cores
+  fig3a_epilogue_square  dense / matmul time per backend at the square
+                         sizes, 1 and 8 threads: what adding bias + ReLU
+                         costs over plain matmul, however each backend
+                         builds it (a compiler may emit a different matmul
+                         for dense)
+  fig3b_epilogue_batch   the same over batch (ml)
+  fig4a_matmul_batch     matmul GFLOPS against batch at 1 and 8 threads
+                         (ml): whether it handles real ML layer shapes
+  fig4b_dense_batch      the same for the dense layer
+  fig5_overhead          time per call at 8-128^3, 1 thread: fixed cost
+  table.md               the numbers behind them, plus dense / matmul time
+                         and, per thread count, matmul speedup over 1
+                         thread with the cores each backend kept busy
 Figures are PNG with title and subtitle by default. --paper writes vector
 PDF without them, for a document that captions each figure itself, plus
 captions.txt holding the title and subtitle text to caption them with.
@@ -32,12 +38,14 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from aggregate import Results, epilogue_ratios, load, ratio_spread
+from aggregate import (Results, cpu_spread, epilogue_ratios, load,
+                       ratio_spread, secs_spread)
 from plot_results import (RESULTS_DIR, epilogue_panel, figure, finish,
                           gflops_row, run_description, scaling_panel,
                           shape_label, size_axis, size_panel, summary_caption)
 
 PRESETS = ("overhead", "scaling", "large", "ml")
+OP_NAMES = {"matmul": "Matmul", "dense": "Dense layer"}
 # Fields that must agree for two files' numbers to share one figure.
 SHARED_META = ("rounds", "backends", "peak", "edsl")
 
@@ -106,16 +114,16 @@ def shapes_run(res: Results, op: str, threads: int) -> list:
                    for b in res.meta["backends"])]
 
 
-def fig_size(square: Results, out: Output) -> None:
-    """Figure 1: matmul GFLOPS against size, 1 thread and all threads."""
-    stem = "fig1_size"
-    threads = (1, square.meta["threads"][-1])
-    fig, axes = start(out, stem, len(threads), "Matmul GFLOPS vs size",
-                      square.meta, "bars")
+def fig_gflops(res: Results, op: str, family: str, stem: str,
+               out: Output) -> None:
+    """Figures 1 and 4: GFLOPS of `op` against size or batch, 1 thread and
+    all threads."""
+    threads = (1, res.meta["threads"][-1])
+    fig, axes = start(out, stem, len(threads),
+                      f"{OP_NAMES[op]} GFLOPS vs {family}", res.meta, "bars")
     for ax, t in zip(axes, threads):
-        shapes = shapes_run(square, "matmul", t)
-        size_panel(ax, square, "matmul", t, shapes, "gflops",
-                   size_axis(shapes))
+        shapes = shapes_run(res, op, t)
+        size_panel(ax, res, op, t, shapes, "gflops", size_axis(shapes))
     save(out, fig, axes, stem)
 
 
@@ -131,27 +139,15 @@ def fig_threads(scaling: Results, out: Output) -> None:
     save(out, fig, axes, stem)
 
 
-def fig_epilogue(square: Results, out: Output) -> None:
-    """Figure 3: dense / matmul time per backend, 1 and all threads."""
-    stem = "fig3_epilogue"
-    threads = (1, square.meta["threads"][-1])
+def fig_epilogue(res: Results, family: str, stem: str, out: Output) -> None:
+    """Figure 3: dense / matmul time per backend over size or batch, 1 and
+    all threads."""
+    threads = (1, res.meta["threads"][-1])
     fig, axes = start(out, stem, len(threads), "Dense layer time / matmul "
-                      "time  (dashed line = same time as matmul)",
-                      square.meta, "bars")
+                      f"time vs {family}  (dashed line = same time as "
+                      "matmul)", res.meta, "bars")
     for ax, t in zip(axes, threads):
-        epilogue_panel(ax, square, t, shapes_run(square, "dense", t))
-    save(out, fig, axes, stem)
-
-
-def fig_ml(ml: Results, out: Output) -> None:
-    """Figure 4: dense layer GFLOPS against batch, 1 and all threads."""
-    stem = "fig4_ml"
-    threads = (1, ml.meta["threads"][-1])
-    shapes = sorted(ml.shapes)
-    fig, axes = start(out, stem, len(threads), "Dense layer GFLOPS vs batch",
-                      ml.meta, "bars")
-    for ax, t in zip(axes, threads):
-        size_panel(ax, ml, "dense", t, shapes, "gflops", size_axis(shapes))
+        epilogue_panel(ax, res, t, shapes_run(res, "dense", t))
     save(out, fig, axes, stem)
 
 
@@ -180,18 +176,19 @@ def gflops_table(res: Results, op: str, title: str) -> list:
     return lines + [""]
 
 
-def epilogue_table(square: Results) -> list:
+def epilogue_table(res: Results, title: str) -> list:
     """Markdown lines: dense / matmul time per backend, paired per round;
     1.00 means dense takes as long as plain matmul."""
-    backends = square.meta["backends"]
-    lines = ["### Dense / matmul time (1.00 = same time as matmul)", "",
+    backends = res.meta["backends"]
+    lines = [f"### Dense / matmul time, {title} (1.00 = same time as "
+             "matmul)", "",
              "| shape | max threads | " + " | ".join(backends) + " |",
              "|---|---:|" + "---:|" * len(backends)]
-    for t in (1, square.meta["threads"][-1]):
-        for s in shapes_run(square, "dense", t):
+    for t in (1, res.meta["threads"][-1]):
+        for s in shapes_run(res, "dense", t):
             cells = []
             for b in backends:
-                ratios = epilogue_ratios(square, s, b, t)
+                ratios = epilogue_ratios(res, s, b, t)
                 cells.append(f"{ratio_spread(ratios).mean:.2f}"
                              if ratios else "-")
             lines.append(f"| {shape_label('dense', s)} | {t} | "
@@ -199,11 +196,51 @@ def epilogue_table(square: Results) -> list:
     return lines + [""]
 
 
-def write_table(square: Results, ml: Results, path: Path) -> None:
-    """table.md: square matmul, dense layers over batch, epilogue cost."""
+def threads_cell(res: Results, op: str, shape: tuple, backend: str,
+                 threads: int) -> str:
+    """'speedup× (cores)': time at 1 thread over time at `threads`, and
+    CPU seconds per wall second at `threads`."""
+    one = res.points.get((op, shape, backend, 1))
+    point = res.points.get((op, shape, backend, threads))
+    if one is None or point is None:
+        return "-"
+    speedup = secs_spread(one.secs).mean / secs_spread(point.secs).mean
+    cores = f"{cpu_spread(point.cpu).mean:.2f}" if point.cpu else "?"
+    return f"{speedup:.2f}× ({cores})"
+
+
+def threads_table(res: Results, op: str) -> list:
+    """Markdown lines: speedup over 1 thread and cores kept busy, per
+    shape, backend and thread count. Cores count spinning too, so cores
+    far above the speedup mean threads waiting rather than working."""
+    threads = res.meta["threads"]
+    lines = [f"### {OP_NAMES[op]} thread scaling: speedup over 1 thread "
+             "(cores busy = CPU s / wall s)", "",
+             "| shape | backend | " + " | ".join(f"{t}T" for t in threads)
+             + " |",
+             "|---|---|" + "---:|" * len(threads)]
+    for s in shapes_run(res, op, 1):
+        for b in res.meta["backends"]:
+            lines.append(f"| {shape_label(op, s)} | {b} | "
+                         + " | ".join(threads_cell(res, op, s, b, t)
+                                      for t in threads) + " |")
+    return lines + ["", "Cores undercount libraries that start threads per "
+                    "call and let them exit (BLIS's pthreads backend): "
+                    "their CPU time is mostly missed when calls are short. "
+                    "Cores below the speedup mark such rows.", ""]
+
+
+def write_table(square: Results, ml: Results, scaling: Results,
+                path: Path) -> None:
+    """table.md: matmul and dense layer, square and over batch, then
+    epilogue cost for each, then thread scaling."""
     lines = (gflops_table(square, "matmul", "Matmul, square")
+             + gflops_table(square, "dense", "Dense layer, square")
+             + gflops_table(ml, "matmul", "Matmul over batch")
              + gflops_table(ml, "dense", "Dense layer over batch")
-             + epilogue_table(square)
+             + epilogue_table(square, "square")
+             + epilogue_table(ml, "over batch")
+             + threads_table(scaling, "matmul")
              + [summary_caption(square.meta)])
     path.write_text("\n".join(lines) + "\n")
     print(path)
@@ -230,12 +267,15 @@ def main() -> int:
     out.dir.mkdir(parents=True, exist_ok=True)
 
     square = merge([runs["scaling"], runs["large"]], "scaling + large")
-    fig_size(square, out)
+    fig_gflops(square, "matmul", "size", "fig1a_matmul_square", out)
+    fig_gflops(square, "dense", "size", "fig1b_dense_square", out)
     fig_threads(runs["scaling"], out)
-    fig_epilogue(square, out)
-    fig_ml(runs["ml"], out)
+    fig_epilogue(square, "size", "fig3a_epilogue_square", out)
+    fig_epilogue(runs["ml"], "batch", "fig3b_epilogue_batch", out)
+    fig_gflops(runs["ml"], "matmul", "batch", "fig4a_matmul_batch", out)
+    fig_gflops(runs["ml"], "dense", "batch", "fig4b_dense_batch", out)
     fig_overhead(runs["overhead"], out)
-    write_table(square, runs["ml"], out.dir / "table.md")
+    write_table(square, runs["ml"], runs["scaling"], out.dir / "table.md")
     if out.paper:
         captions = out.dir / "captions.txt"
         captions.write_text("\n\n".join(out.captions) + "\n")

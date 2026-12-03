@@ -43,6 +43,7 @@ class Point(NamedTuple):
     """One grid point's values, each keyed by round index."""
     gflops: dict
     secs: dict
+    cpu: dict
 
 
 class Spread(NamedTuple):
@@ -88,9 +89,11 @@ def load(path: Path) -> Results:
             failed.append(r)
             continue
         key = (r["op"], (r["m"], r["n"], r["k"]), r["backend"], r["threads"])
-        point = points.setdefault(key, Point({}, {}))
+        point = points.setdefault(key, Point({}, {}, {}))
         point.gflops[r["round"]] = r["gflops"]
         point.secs[r["round"]] = r["median_s"]
+        if "cpu_per_wall" in r:
+            point.cpu[r["round"]] = r["cpu_per_wall"]
     shapes = [parse_shape(s) for s in meta["shapes"]]
     return Results(meta, shapes, points, failed)
 
@@ -142,6 +145,12 @@ def _reciprocal(v: float) -> float:
 
 def secs_spread(per_round: dict) -> Spread:
     """Seconds per call over rounds: arithmetic trimmed mean."""
+    return _spread(per_round, lambda v: v, lambda v: v, positive=True)
+
+
+def cpu_spread(per_round: dict) -> Spread:
+    """Process CPU seconds per wall second over rounds, i.e. cores kept
+    busy, spinning included: arithmetic trimmed mean."""
     return _spread(per_round, lambda v: v, lambda v: v, positive=True)
 
 
