@@ -29,11 +29,13 @@ with --paper):
                          thread with the cores each backend kept busy
 Figures are PNG with title and subtitle by default. --paper writes vector
 PDF without them, for a document that captions each figure itself, plus
-captions.txt holding the title and subtitle text to caption them with.
+captions.txt holding the title and subtitle text to caption them with,
+and tables.tex: table.md's tables as booktabs LaTeX tables.
 Everything else stays in plot_results.py's per-preset output.
 """
 
 import argparse
+import re
 import sys
 from pathlib import Path
 from typing import NamedTuple
@@ -230,19 +232,90 @@ def threads_table(res: Results, op: str) -> list:
                     "Cores below the speedup mark such rows.", ""]
 
 
-def write_table(square: Results, ml: Results, scaling: Results,
-                path: Path) -> None:
-    """table.md: matmul and dense layer, square and over batch, then
-    epilogue cost for each, then thread scaling."""
-    lines = (gflops_table(square, "matmul", "Matmul, square")
+def table_lines(square: Results, ml: Results, scaling: Results) -> list:
+    """table.md's tables: matmul and dense layer, square and over batch,
+    then epilogue cost for each, then thread scaling."""
+    return (gflops_table(square, "matmul", "Matmul, square")
              + gflops_table(square, "dense", "Dense layer, square")
              + gflops_table(ml, "matmul", "Matmul over batch")
              + gflops_table(ml, "dense", "Dense layer over batch")
              + epilogue_table(square, "square")
              + epilogue_table(ml, "over batch")
-             + threads_table(scaling, "matmul")
-             + [summary_caption(square.meta)])
-    path.write_text("\n".join(lines) + "\n")
+             + threads_table(scaling, "matmul"))
+
+
+# Markdown and Unicode in table cells -> LaTeX, applied in order.
+LATEX_SUBS = (
+    (r"([%&#_])", r"\\\1"),
+    (r"\^", r"\\^{}"),
+    (r"\*\*(.+?)\*\*", r"\\textbf{\1}"),
+    (r"\*(.+?)\*", r"\\emph{\1}"),
+    ("×", r"$\\times$"), ("³", r"$^3$"), ("→", r"$\\to$"),
+)
+
+
+def latex(text: str) -> str:
+    """One markdown cell or line as LaTeX text."""
+    for pattern, repl in LATEX_SUBS:
+        text = re.sub(pattern, repl, text)
+    return text
+
+
+def cells(row: str) -> list:
+    """The cells of a markdown table row."""
+    return [c.strip() for c in row.strip().strip("|").split("|")]
+
+
+def group_column(rows: list) -> int:
+    """The column, of the first two, whose value repeats on consecutive
+    rows: a rule goes where it changes. -1 if neither does."""
+    for col in (0, 1):
+        if any(a[col] == b[col] for a, b in zip(rows, rows[1:])):
+            return col
+    return -1
+
+
+def latex_table(title: str, table: list, notes: list) -> list:
+    """A booktabs table from markdown table lines, with `title` and any
+    note lines as its caption."""
+    header, align, *rows = [cells(line) for line in table]
+    spec = "".join("r" if a.endswith(":") else "l" for a in align)
+    short = re.split(r"[:(]", title)[0]
+    label = re.sub(r"[^a-z0-9]+", "-", short.lower()).strip("-")
+    caption = " ".join([latex(title) + "."] + [latex(n) for n in notes])
+    lines = [r"\begin{table}[t]", r"\centering", r"\small",
+             rf"\caption{{{caption}}}", rf"\label{{tab:{label}}}",
+             rf"\begin{{tabular}}{{{spec}}}", r"\toprule",
+             " & ".join(latex(c) for c in header) + r" \\", r"\midrule"]
+    group = group_column(rows)
+    for i, row in enumerate(rows):
+        if i and group >= 0 and row[group] != rows[i - 1][group]:
+            lines.append(r"\midrule")
+        lines.append(" & ".join(latex(c) for c in row) + r" \\")
+    return lines + [r"\bottomrule", r"\end{tabular}", r"\end{table}", ""]
+
+
+def tables_tex(lines: list, summary: str) -> str:
+    """table.md's tables as LaTeX, one per '### ' section with its notes
+    in the caption; `summary`, which every table shares, as a comment to
+    caption them with."""
+    out = ["% Needs \\usepackage{booktabs}.", f"% {summary.strip('*')}", ""]
+    title, table, notes = None, [], []
+    for line in lines + ["### "]:
+        if line.startswith("### "):
+            if title is not None:
+                out += latex_table(title, table, notes)
+            title, table, notes = line[4:], [], []
+        elif line.startswith("|"):
+            table.append(line)
+        elif line.strip():
+            notes.append(line)
+    return "\n".join(out) + "\n"
+
+
+def write_text(path: Path, text: str) -> None:
+    """Write `text` to `path` and print the path, as figures do."""
+    path.write_text(text)
     print(path)
 
 
@@ -275,8 +348,11 @@ def main() -> int:
     fig_gflops(runs["ml"], "matmul", "batch", "fig4a_matmul_batch", out)
     fig_gflops(runs["ml"], "dense", "batch", "fig4b_dense_batch", out)
     fig_overhead(runs["overhead"], out)
-    write_table(square, runs["ml"], runs["scaling"], out.dir / "table.md")
+    lines = table_lines(square, runs["ml"], runs["scaling"])
+    summary = summary_caption(square.meta)
+    write_text(out.dir / "table.md", "\n".join(lines + [summary]) + "\n")
     if out.paper:
+        write_text(out.dir / "tables.tex", tables_tex(lines, summary))
         captions = out.dir / "captions.txt"
         captions.write_text("\n\n".join(out.captions) + "\n")
         print(captions)
