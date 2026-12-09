@@ -31,8 +31,8 @@ class TestControlFlowIR:
         // CHECK: arith.cmpi slt
         // CHECK: scf.if
         // CHECK: arith.cmpi sgt
-        // CHECK: scf.if
         // CHECK-NOT: arith.cmpi slt
+        // CHECK: scf.if
         // CHECK: return
         """)
 
