@@ -16,7 +16,7 @@
 # No remainder handling: fails fast unless the tiles divide the shape.
 # Structural checks at the end fail the script (exit 1).
 #
-# Env overrides: LIBOMP_DIR (default /home/larsan/anaconda3/lib -- LIBOMP_PATH
+# Env overrides: LIBOMP_DIR (default $HOME/anaconda3/lib -- LIBOMP_PATH
 # in build/CMakeCache.txt), NTHREADS_BLOCKS (jc blocks, default 8).
 set -euo pipefail
 
@@ -24,7 +24,7 @@ MLIR_OPT="${MLIR_OPT:-mlir-opt}"
 MLIR_TRANSLATE="${MLIR_TRANSLATE:-mlir-translate}"
 LLVM_OPT="${LLVM_OPT:-opt}"
 LLVM_LLC="${LLVM_LLC:-llc}"
-LIBOMP_DIR="${LIBOMP_DIR:-/home/larsan/anaconda3/lib}"
+LIBOMP_DIR="${LIBOMP_DIR:-$HOME/anaconda3/lib}"
 JC_BLOCKS="${NTHREADS_BLOCKS:-8}"
 
 M="${1:-1024}"
