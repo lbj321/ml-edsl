@@ -637,7 +637,7 @@ work in total.
 - **Asm:** kernel intact (8 `vfmadd231ps`). One `__kmpc_fork_call`, one
   `malloc`/`free` pair per buffer in the outlined parallel body, and a
   `memset` of C (serial, before the fork). Linked against
-  `/home/larsan/anaconda3/lib/libomp.so` (`LIBOMP_PATH` in `build/CMakeCache.txt`).
+  `$HOME/anaconda3/lib/libomp.so` (`LIBOMP_PATH` in `build/CMakeCache.txt`).
 - **Measured** (`OMP_PROC_BIND=close OMP_PLACES=cores taskset -c 0-7`,
   correctness OK, 3 runs each; OpenBLAS 0.3.29 is numpy's
   `OPENBLAS_NUM_THREADS=1/8`, best of 20):
@@ -660,7 +660,7 @@ work in total.
      (NC = 32/64).
    - `repro/run_stage6.sh`: `run_stage4.sh`'s steps plus the OpenMP lowering
      above, linking libomp (`LIBOMP_DIR` override, default
-     `/home/larsan/anaconda3/lib`).
+     `$HOME/anaconda3/lib`).
    - Checks that fail the script:
      - kernel 8 FMA / 4 broadcasts / 0 spills;
      - exactly 1 `__kmpc_fork_call`;
