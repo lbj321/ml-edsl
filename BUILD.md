@@ -1,7 +1,10 @@
-# Building ML-EDSL
+# Building ML-EDSL (good luck!)
 
 These are the versions the project is developed and tested with. Other versions
 may work but are untested, and protobuf and LLVM in particular must match.
+
+> **Note:** These instructions were written from a working development machine
+> but have not yet been tried in a from-scratch rebuild.
 
 ## Tested versions
 
