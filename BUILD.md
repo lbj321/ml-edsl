@@ -146,6 +146,28 @@ python3 -m pytest tests/ -v
   On a machine with an NVIDIA driver but a `--no-cuda` build, run
   `pytest tests/ --ignore=tests/gpu`.
 
+### Inspecting the generated IR
+
+```bash
+SAVE_IR=1 python3 -m pytest tests/ -v
+```
+
+With `SAVE_IR=1`, each compilation also writes out its intermediate IR. Run it
+from the repository root, because the C++ backend writes to paths relative to
+the current directory.
+
+- **`ir_output/`**: raw files from the backend: `<function>_<id>.mlir` (the
+  MLIR module before lowering), `module_unopt.ll` / `module_opt.ll` (LLVM IR
+  before and after optimization, overwritten by each compilation), and
+  `gpu_*.ll` / `*.ptx` for CUDA builds.
+- **`ir_html/`**: one HTML page per test, mirroring the test layout (e.g.
+  `ir_html/memref/test_array_execution/test_basic.html`). Each page shows the
+  Python source, the AST, the MLIR, a snapshot after each lowering pass, and
+  the unoptimized and optimized LLVM IR. Open them in a browser.
+
+Both directories are deleted and recreated at the start of each `SAVE_IR=1`
+test run. Saving IR slows the tests down, so leave it off for normal runs.
+
 ## Troubleshooting
 
 | Symptom | Cause / fix |
