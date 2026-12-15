@@ -69,14 +69,11 @@ cmake -G Ninja ../llvm \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_C_COMPILER=clang \
     -DCMAKE_CXX_COMPILER=clang++ \
-    -DLLVM_ENABLE_LLD=ON \
-    -DLLVM_PARALLEL_LINK_JOBS=2
+    -DLLVM_ENABLE_LLD=ON
 ninja
 ```
 
 - Build time: about 30–90 min. Disk: about 20–30 GB.
-- `LLVM_PARALLEL_LINK_JOBS=2` keeps linking from running out of memory on
-  machines with less than 16 GB RAM.
 - Check: `./bin/mlir-opt --version`, and `./bin/FileCheck` should exist
   (the IR tests use it).
 
