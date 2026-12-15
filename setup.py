@@ -16,7 +16,6 @@ setup(
     extras_require={
         "dev": [
             "pytest>=6.0.0",
-            "black>=22.0.0",
         ]
     },
     classifiers=[
